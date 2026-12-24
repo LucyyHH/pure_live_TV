@@ -70,7 +70,7 @@ dependencies:
   xml: ^6.5.0
   flutter_lyric: ^3.0.8
   wakelock_plus: ^1.4.0               # 播放时保持屏幕常亮
-  flame_barrage: ^0.0.9
+  flame_barrage: ^0.0.11
 
   # 文件选择、打开、权限
   open_filex: ^4.7.0                  # 调用第三方APP打开本地文件
@@ -105,42 +105,72 @@ dependencies:
       path: flutter_inappwebview
       ref: 3e6c4c4a25340cd363af9d38891d88498b90be26
   media_core:
-    path: F:/media_core/packages/media_core
+    git:
+      url: https://github.com/liuchuancong/media_core.git
+      path: ./packages/media_core
+      ref: 70f26a7b65cda935575c08f82594a1424f1aecfa
   media_core_media_kit:
-    path: F:/media_core/packages/media_core_media_kit
+    git:
+      url: https://github.com/liuchuancong/media_core.git
+      path: ./packages/media_core_media_kit
+      ref: 70f26a7b65cda935575c08f82594a1424f1aecfa
   media_core_fvp:
-    path: F:/media_core/packages/media_core_fvp
+    git:
+      url: https://github.com/liuchuancong/media_core.git
+      path: ./packages/media_core_fvp
+      ref: 70f26a7b65cda935575c08f82594a1424f1aecfa
   media_core_live:
-    path: F:/media_core/packages/media_core_live
+    git:
+      url: https://github.com/liuchuancong/media_core.git
+      path: ./packages/media_core_live
+      ref: 70f26a7b65cda935575c08f82594a1424f1aecfa
   media_core_native:
-    path: F:/media_core/packages/media_core_native
+    git:
+      url: https://github.com/liuchuancong/media_core.git
+      path: ./packages/media_core_native
+      ref: 70f26a7b65cda935575c08f82594a1424f1aecfa
   media_core_logging:
-    path: F:/media_core/packages/media_core_logging
+    git:
+      url: https://github.com/liuchuancong/media_core.git
+      path: ./packages/media_core_logging
+      ref: 70f26a7b65cda935575c08f82594a1424f1aecfa
   media_core_better_player:
-    path: F:/media_core/packages/media_core_better_player
+    git:
+      url: https://github.com/liuchuancong/media_core.git
+      path: ./packages/media_core_better_player
+      ref: 70f26a7b65cda935575c08f82594a1424f1aecfa
   media_core_ijk_player:
-    path: F:/media_core/packages/media_core_ijk_player
+    git:
+      url: https://github.com/liuchuancong/media_core.git
+      path: ./packages/media_core_ijk_player
+      ref: 70f26a7b65cda935575c08f82594a1424f1aecfa
   media_core_ingest:
-    path: F:/media_core/packages/media_core_ingest
+    git:
+      url: https://github.com/liuchuancong/media_core.git
+      path: ./packages/media_core_ingest
+      ref: 70f26a7b65cda935575c08f82594a1424f1aecfa
   # FFmpeg runtime for the DASH merge relay. media_core_ingest ships no binary
   # and the app injects one through the ingest registry; this is the same
   # FFmpegKit build the mobile sibling uses (no media_core_recording_ffmpeg
   # wrapper). Requires minSdk 26.
   ffmpeg_kit_extended_flutter: 0.6.2
   media_core_danmaku:
-    path: F:/media_core/packages/media_core_danmaku
+    git:
+      url: https://github.com/liuchuancong/media_core.git
+      path: ./packages/media_core_danmaku
+      ref: 70f26a7b65cda935575c08f82594a1424f1aecfa
   # Imported directly by the wallpaper / background code (and available through
   # the media_core_media_kit adapter's re-export, which pins the same revision);
   # declared here because a direct import should come from a direct dependency.
   media_kit:
     git:
       url: https://github.com/Predidit/media-kit.git
-      ref: 803c4a27912091db6f839d48d1b984a0d9f588c7
+      ref: 7b5dd6cd72cf7f98def6ad8a71f67f9817b296be
       path: ./media_kit
   media_kit_video:
     git:
       url: https://github.com/Predidit/media-kit.git
-      ref: 803c4a27912091db6f839d48d1b984a0d9f588c7
+      ref: 7b5dd6cd72cf7f98def6ad8a71f67f9817b296be
       path: ./media_kit_video
   android_tv_text_field: ^1.0.0
 

@@ -34,7 +34,11 @@ final class LivePlayerFacade {
   /// Creates the facade.
   LivePlayerFacade(PlayerKernel kernel, {required PlayerEngine defaultEngine, this._onPreferredEngineChanged})
     : preferredEngine = defaultEngine {
-    _controller = LivePlaybackController(kernel, onEngineFallbackSources: _refreshEngineFallbackSources);
+    _controller = LivePlaybackController(
+      kernel,
+      onEngineFallbackSources: _refreshEngineFallbackSources,
+      onRecoverySources: _refreshRecoverySources,
+    );
 
     // The app lifecycle is the source of truth the handle's lifecycle
     // state machine was always meant to consume: backgrounding auto-pauses
@@ -64,6 +68,10 @@ final class LivePlayerFacade {
   /// lines the request already carries. The sweep restarts from line 0
   /// with the refreshed URLs.
   Future<List<String>> Function(String nextEngine)? onEngineFallbackUrls;
+
+  /// Fetches fresh signed lines after a stream drops or the viewer retries.
+  /// Leave null or return no lines to retry the current sources.
+  Future<List<String>> Function()? onRecoveryUrls;
 
   /// When a leased source's URL stops working (Douyu's anonymous original
   /// quality carries `expire=300`), for the renewal that happens underneath the
@@ -319,17 +327,44 @@ final class LivePlayerFacade {
   Future<List<PlayerSource>> _refreshEngineFallbackSources(String nextEngine, List<PlayerSource> currentSources) async {
     final resolver = onEngineFallbackUrls;
 
-    if (resolver == null) {
-      return const <PlayerSource>[];
-    }
+    if (resolver == null) return const <PlayerSource>[];
 
     final urls = await resolver(nextEngine);
+    if (resolver != onEngineFallbackUrls) return const <PlayerSource>[];
 
-    if (urls.isEmpty) {
-      return const <PlayerSource>[];
-    }
+    final request = await _replaceSources(urls, nextEngine);
+    return request?.sources ?? const <PlayerSource>[];
+  }
 
-    return _interceptSources(LiveSourceRequest.fromUrls(urls, headers: _lastHeaders).sources, backend: nextEngine);
+  Future<List<PlayerSource>> _refreshRecoverySources(List<PlayerSource> currentSources) async {
+    final resolver = onRecoveryUrls;
+    if (resolver == null) return const <PlayerSource>[];
+
+    final urls = await resolver();
+    if (resolver != onRecoveryUrls) return const <PlayerSource>[];
+
+    final request = await _replaceSources(urls, _controller.backendId ?? _backendIdOf(preferredEngine));
+    return request?.sources ?? const <PlayerSource>[];
+  }
+
+  Future<LiveSourceRequest?> _replaceSources(List<String> candidates, String backend) async {
+    final urls = candidates.map((url) => url.trim()).where((url) => url.isNotEmpty).toList(growable: false);
+    if (_disposed || urls.isEmpty) return null;
+
+    final previous = _lastRequest;
+    await _closeSourceRelays();
+    if (_disposed || previous != _lastRequest) return null;
+
+    final title = previous?.title;
+    final sources = await _interceptSources(
+      LiveSourceRequest.fromUrls(urls, headers: _lastHeaders, title: title).sources,
+      backend: backend,
+    );
+    if (_disposed || previous != _lastRequest) return null;
+
+    final request = LiveSourceRequest(sources: sources, title: title);
+    _lastRequest = request;
+    return request;
   }
 
   late final LivePlaybackController _controller;
@@ -705,9 +740,32 @@ final class LivePlayerFacade {
     _bindCurrentHandle();
   }
 
-  /// Replays the current source.
-  Future<void> retry() async {
+  /// Replays the current source. Set [refreshUrls] to false when the room
+  /// has already tried to obtain a fresh signature for this retry.
+  Future<void> retry({bool refreshUrls = true}) async {
     if (_disposed) return;
+
+    final resolver = onRecoveryUrls;
+    final previous = _lastRequest;
+    if (refreshUrls && resolver != null && previous != null) {
+      List<String> urls;
+      try {
+        urls = await resolver();
+      } catch (_) {
+        urls = const <String>[];
+      }
+      if (_disposed || resolver != onRecoveryUrls || previous != _lastRequest) return;
+
+      final backend = _controller.backendId ?? _backendIdOf(preferredEngine);
+      final request = await _replaceSources(urls, backend);
+      if (_disposed || resolver != onRecoveryUrls) return;
+      if (request != null) {
+        if (request != _lastRequest) return;
+        await playRequest(request, backend: backend);
+        return;
+      }
+      if (previous != _lastRequest) return;
+    }
 
     await _controller.retry();
     _bindCurrentHandle();
@@ -781,7 +839,7 @@ final class LivePlayerFacade {
       _audioOnlySubject.add(audioOnly);
     }
 
-    await _controller.setAudioOnly(audioOnly);
+    await _controller.setAudioOnly(audioOnly: audioOnly);
   }
 
   // ---------------------------------------------------------------------------
@@ -827,36 +885,26 @@ final class LivePlayerFacade {
 
     if (refresh != null) {
       try {
-        final fresh = await refresh(_backendIdOf(engine));
-
-        if (fresh.isNotEmpty) {
-          // Fresh lines replace the remembered ones, so the relays of those are
-          // retired and the new lines get their own.
-          await _closeSourceRelays();
-
-          request = LiveSourceRequest(
-            sources: await _interceptSources(
-              LiveSourceRequest.fromUrls(fresh, headers: _lastHeaders, title: request.title).sources,
-              backend: _backendIdOf(engine),
-            ),
-            title: request.title,
-          );
-        }
+        final backend = _backendIdOf(engine);
+        final fresh = await refresh(backend);
+        if (refresh != onEngineFallbackUrls || request != _lastRequest) return;
+        request = await _replaceSources(fresh, backend) ?? request;
       } catch (_) {
         // Keep the remembered request; the sweep reports the failure.
       }
     }
 
-    await playRequest(request!);
+    if (request == null || request != _lastRequest || refresh != onEngineFallbackUrls) return;
+    await playRequest(request);
   }
 
   /// Plays a previously built request as-is.
-  Future<void> playRequest(LiveSourceRequest request) async {
+  Future<void> playRequest(LiveSourceRequest request, {String? backend}) async {
     if (_disposed) return;
 
     _lastRequest = request;
 
-    await _controller.play(request, preferredBackend: _backendIdOf(preferredEngine));
+    await _controller.play(request, preferredBackend: backend ?? _backendIdOf(preferredEngine));
 
     _bindCurrentHandle();
 

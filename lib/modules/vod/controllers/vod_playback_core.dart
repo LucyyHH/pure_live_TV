@@ -118,7 +118,7 @@ class VodPlaybackCore {
             headers: headers,
           );
           await handle.open(
-            PlayerSource(
+            PlayerSource.of(
               id: sourceId,
               uri: _dashRelay!.inputUri,
               protocol: SourceProtocol.http,
@@ -128,7 +128,7 @@ class VodPlaybackCore {
           );
         } else {
           await handle.open(
-            PlayerSource(
+            PlayerSource.of(
               id: sourceId,
               uri: Uri.parse(videoUrl),
               protocol: openProtocol,
@@ -154,7 +154,7 @@ class VodPlaybackCore {
     }
 
     try {
-      await handle.setAudioOnly(audioOnly);
+      await handle.setAudioOnly(audioOnly: audioOnly);
     } catch (_) {}
 
     // A picture session may have opened before the Flutter surface was live, so
@@ -162,8 +162,8 @@ class VodPlaybackCore {
     // rebuilds the output against the surface that is now mounted.
     if (!audioOnly) {
       try {
-        await handle.setAudioOnly(true);
-        await handle.setAudioOnly(false);
+        await handle.setAudioOnly(audioOnly: true);
+        await handle.setAudioOnly(audioOnly: false);
       } catch (_) {}
     }
 

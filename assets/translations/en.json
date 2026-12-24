@@ -416,7 +416,7 @@
   "color_wheel_and_tone": "Color wheel and tone",
   "compat_mode": "Compatibility Mode",
   "compat_mode_enabled_subtitle": "MediaCodec compatibility mode is enabled",
-  "compat_mode_subtitle": "Try enabling this if playback lags on older devices",
+  "compat_mode_subtitle": "MPV dropping frames on your Android TV box (Amlogic or Mali GPU)? Enable this for zero-copy hardware decoding.",
   "concurrent_tasks": "tasks",
   "config_modules": "Config Modules",
   "config_preview": "Config Preview",

@@ -412,7 +412,7 @@
   "color_wheel_and_tone": "调色盘与色调",
   "compat_mode": "兼容模式",
   "compat_mode_enabled_subtitle": "已启用 MediaCodec 兼容模式",
-  "compat_mode_subtitle": "旧设备播放卡顿时请尝试开启",
+  "compat_mode_subtitle": "安卓盒子用 MPV 卡顿或掉帧？试试开启零拷贝硬解（如晶晨、Mali GPU 机型）",
   "concurrent_tasks": "个任务",
   "config_modules": "配置模块",
   "config_preview": "配置预览",

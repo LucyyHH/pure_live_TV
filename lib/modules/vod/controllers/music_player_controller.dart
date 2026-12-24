@@ -595,10 +595,10 @@ class MusicPlayerController extends _$MusicPlayerController {
     final handle = _core.handle;
     if (handle == null) return;
     try {
-      await handle.setAudioOnly(true);
+      await handle.setAudioOnly(audioOnly: true);
     } catch (_) {}
     try {
-      await handle.setAudioOnly(false);
+      await handle.setAudioOnly(audioOnly: false);
     } catch (_) {}
   }
 
@@ -692,7 +692,7 @@ class MusicPlayerController extends _$MusicPlayerController {
     state = state.copyWith(audioOnly: audioOnly);
 
     try {
-      await handle?.setAudioOnly(audioOnly);
+      await handle?.setAudioOnly(audioOnly: audioOnly);
       // Audio → video: the surface re-mounts while mpv's video output was
       // torn down, so the freshly mounted texture shows black until the
       // output is rebuilt. The same vid-no → vid-y cycle the open path

@@ -402,7 +402,7 @@ class GlobalPlayerService {
 
       _platformProvider = provider;
 
-      _kernel?.attachPlatformProvider(provider);
+      _kernel?.platformProvider = provider;
     } catch (error, stackTrace) {
       // A probe that failed must not tune playback down, and it must not fail
       // startup either: the kernel keeps its unreported defaults.
@@ -448,7 +448,7 @@ class GlobalPlayerService {
 
     await loadPlatformProvider();
     final kernel = PlayerKernel();
-    if (_platformProvider != null) kernel.attachPlatformProvider(_platformProvider!);
+    kernel.platformProvider = _platformProvider;
     _kernel = kernel;
     // Register the engines this app ships. Priority encodes the
     // fallback preference: the default engine first, the rest by

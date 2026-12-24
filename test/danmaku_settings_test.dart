@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import 'package:flame_barrage/flame_barrage.dart' show BarrageSpeedMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pure_live/player/danmaku_config_builder.dart';
@@ -71,6 +72,11 @@ void main() {
       expect(config.topAreaDistance, 41);
       expect(config.bottomAreaDistance, 137);
       expect(config.baseSpeed, 260, reason: 'px/s, exactly what the UI shows');
+      expect(
+        config.speedMode,
+        BarrageSpeedMode.fixed,
+        reason: 'fixed mode honors baseSpeed and avoids SpeedStrategy 0.95x decay spiral',
+      );
       expect(config.opacity, 0.42);
       expect(config.strokeWidth, 3);
       expect(config.showStroke, isFalse);
@@ -216,7 +222,8 @@ void main() {
       final unused = <String>[
         for (final field in declared)
           // `copyWith` re-lists the fields but never reads them off a config instance.
-          if (!usage.contains('config.$field')) field,
+          // The engine also reads visibility flags from the incoming config on updates.
+          if (!usage.contains('config.$field') && !usage.contains('newConfig.$field')) field,
       ];
       expect(
         unused,

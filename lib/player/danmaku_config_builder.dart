@@ -54,6 +54,10 @@ BarrageConfig buildDanmakuConfig(
       DanmakuSettingsModel.maxDistance,
     ),
     baseSpeed: settings.danmakuSpeed.clamp(DanmakuSettingsModel.minSpeed, DanmakuSettingsModel.maxSpeed),
+    // Pin fixed mode so `baseSpeed` stays authoritative and uniform across
+    // tracks (avoiding flame_barrage 0.0.11's adaptive default and its 0.95x
+    // catch-up decay spiral).
+    speedMode: BarrageSpeedMode.fixed,
     opacity: settings.danmakuOpacity.clamp(0.05, 1.0),
     fontWeight: FontWeight(settings.danmakuFontWeight.clamp(100, 900)),
     strokeWidth: settings.danmakuFontBorder.clamp(0, 8),

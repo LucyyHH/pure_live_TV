@@ -1,4 +1,4 @@
-import 'package:media_core/core/player_core_state.dart';
+import 'package:media_core/media_core.dart' show PlayerCoreState;
 import 'package:pure_live/exports/common_export.dart';
 
 /// Which side panel is currently shown.

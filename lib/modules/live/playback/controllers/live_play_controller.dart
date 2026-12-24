@@ -3,12 +3,10 @@ import 'dart:developer';
 import 'package:flutter/painting.dart';
 import 'package:pure_live/player/index.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
-import 'package:media_core/core/player_core_state.dart';
+import 'package:media_core/media_core.dart' show PlayerCoreState, PlayerFailure, ErrorFormatter;
 import 'package:pure_live/exports/common_export.dart';
 import 'package:pure_live/modules/vod/controllers/music_player_controller.dart';
 import 'package:pure_live/modules/vod/controllers/video_player_controller.dart';
-import 'package:media_core/error/player_failure.dart';
-import 'package:media_core/error/error_formatter.dart';
 import 'package:pure_live/services/settings/settings.dart';
 import 'package:pure_live/core/common/site_transport_failure.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -42,6 +40,32 @@ String streamMetadataFailureKey({required Object error, required bool appProxyEn
     isUnreachableSiteFailure(error)
         ? (appProxyEnabled ? 'site_unreachable_via_proxy' : 'site_unreachable')
         : 'get_room_info_failed_retry';
+
+/// A manual retry always needs a new signature. A line switch can keep a
+/// cached URL until its transport lease expires.
+Future<({List<String> urls, int index})?> refreshLiveLine({
+  required LiveRoom room,
+  required List<String> urls,
+  required int index,
+  required Future<List<String>> Function() fetch,
+  required bool retry,
+  DateTime? refreshAt,
+}) async {
+  if (!retry && (refreshAt == null || refreshAt.isAfter(DateTime.now().toUtc()))) return null;
+
+  final refreshed = await fetch();
+  if (refreshed.isEmpty) return null;
+
+  final nextIndex = room.normalizedPlatformId == Sites.huyaSite
+      ? HuyaTransportPolicy.selectRefreshedLine(
+          urls: refreshed,
+          currentUrl: urls.elementAtOrNull(index),
+          currentLineIndex: index,
+          advanceLine: false,
+        )
+      : index.clamp(0, refreshed.length - 1);
+  return (urls: refreshed, index: nextIndex);
+}
 
 /// Drives one live room: detail/quality/URL fetching, playback state
 /// projection, quality and line switching. Danmaku sessions live in
@@ -622,7 +646,7 @@ class LivePlayController extends _$LivePlayController {
     // teardowns, so a retired session must touch neither.
     final owner = _playerOwner;
 
-    if (owner != this && (owner?.ref.mounted ?? false)) return;
+    if (owner != this) return;
 
     _playerOwner = null;
 
@@ -630,6 +654,10 @@ class LivePlayController extends _$LivePlayController {
 
     if (manager == null) return;
 
+    manager.onRecoveryUrls = null;
+    manager.onEngineFallbackUrls = null;
+    manager.onLeaseRefreshAt = null;
+    manager.onLeaseRenewalUrls = null;
     unawaited(manager.close().catchError((Object e, StackTrace s) {}));
   }
 
@@ -765,20 +793,8 @@ class LivePlayController extends _$LivePlayController {
 
     state = state.copyWith(playUrls: urls, lineIndex: line);
 
-    // Before the player escalates to another engine it asks this callback
-    // for fresh lines: signed URLs are single-use, so the second engine
-    // must not replay what the first engine already consumed. Platforms
-    // without a recovery resolver return an empty list and the existing
-    // lines are reused.
-    manager.onEngineFallbackUrls = (nextEngine) async {
-      try {
-        return await _repository.fetchPlayUrlsForRecovery(detail, quality);
-      } catch (_) {
-        return const <String>[];
-      }
-    };
-
-    _bindLeaseRenewal(detail, quality);
+    if (_playerOwner != this) return;
+    _bindRecoveryCallbacks(detail, quality, generation);
 
     try {
       await manager.play(urls[line], urls, const <String, String>{}, room: detail);
@@ -797,31 +813,37 @@ class LivePlayController extends _$LivePlayController {
   // user commands
   // =========================
 
-  /// Lets the player renew a source whose URL expires mid-stream (Douyu's
-  /// anonymous original quality carries `expire=300`): the lease says when, and
-  /// the recovery resolver — which already reacquires signed, single-use URLs —
-  /// supplies the replacement for the same room and quality.
-  void _bindLeaseRenewal(LiveRoom detail, LivePlayQuality? quality) {
-    final manager = _playerManager;
+  bool _ownsPlayer(int generation) => _isCurrent(generation) && _playerOwner == this;
 
-    if (manager == null) return;
-
-    // Only a lease that ends the connection earns a relay; a signed URL that
-    // merely stops accepting new connections keeps its direct stream.
-    if (quality == null || !_repository.leaseEndsStream(detail)) {
-      manager.onLeaseRefreshAt = null;
-      manager.onLeaseRenewalUrls = null;
-      return;
+  Future<List<String>> _fetchRecoveryUrls(LiveRoom room, LivePlayQuality quality, int generation) async {
+    if (!_ownsPlayer(generation)) return const <String>[];
+    try {
+      final urls = await _repository.fetchPlayUrlsForRecovery(room, quality);
+      if (!_ownsPlayer(generation)) return const <String>[];
+      return urls.map((url) => url.trim()).where((url) => url.isNotEmpty).toList(growable: false);
+    } catch (_) {
+      return const <String>[];
     }
+  }
 
-    manager.onLeaseRefreshAt = (url) => _repository.playUrlRefreshAt(detail, url);
-    manager.onLeaseRenewalUrls = () async {
-      try {
-        return await _repository.fetchPlayUrlsForRecovery(detail, quality);
-      } catch (_) {
-        return const <String>[];
-      }
-    };
+  void _bindRecoveryCallbacks(LiveRoom detail, LivePlayQuality quality, int generation) {
+    final manager = _playerManager!;
+    Future<List<String>> refresh() => _fetchRecoveryUrls(detail, quality, generation);
+
+    manager.onRecoveryUrls = refresh;
+    manager.onEngineFallbackUrls = (_) => refresh();
+
+    // Only a lease that ends the open connection needs a splice relay.
+    final splice = _repository.leaseEndsStream(detail);
+    manager.onLeaseRefreshAt = splice
+        ? (url) => _ownsPlayer(generation) ? _repository.playUrlRefreshAt(detail, url) : null
+        : null;
+    manager.onLeaseRenewalUrls = splice ? refresh : null;
+  }
+
+  LivePlayQuality? get _currentQuality {
+    final qualities = state.qualities;
+    return qualities.isEmpty ? null : qualities[state.qualityIndex.clamp(0, qualities.length - 1)];
   }
 
   Future<void> changeQuality(int index) async {
@@ -855,28 +877,36 @@ class LivePlayController extends _$LivePlayController {
 
     if (manager == null) return;
 
+    final generation = _generation;
+    if (!_ownsPlayer(generation)) return;
     final urls = state.playUrls;
+    final detail = state.room;
+    final quality = _currentQuality;
 
     _armStallReport(restart: true);
-
     state = state.copyWith(lineIndex: index, clearErrorMessage: true, switchingStream: true);
 
-    final detail = state.room;
-    final qualities = state.qualities;
-    final quality = qualities.isEmpty
-        ? null
-        : qualities[state.qualityIndex.clamp(0, qualities.length - 1)];
-
-    if (detail != null) _bindLeaseRenewal(detail, quality);
-
     try {
-      await manager.play(urls[index], urls, const <String, String>{}, room: state.room);
+      if (detail != null && quality != null) {
+        final fresh = await refreshLiveLine(
+          room: detail,
+          urls: urls,
+          index: index,
+          fetch: () => _fetchRecoveryUrls(detail, quality, generation),
+          retry: false,
+          refreshAt: _repository.playUrlRefreshAt(detail, urls[index]),
+        );
+        if (!_ownsPlayer(generation) || state.lineIndex != index) return;
+        if (fresh != null) state = state.copyWith(playUrls: fresh.urls, lineIndex: fresh.index);
+        _bindRecoveryCallbacks(detail, quality, generation);
+      }
+      await manager.play(state.playUrls[state.lineIndex], state.playUrls, const <String, String>{}, room: detail);
     } catch (e) {
-      if (!ref.mounted) return;
+      if (!_ownsPlayer(generation)) return;
 
       state = state.copyWith(errorMessage: i18n('stream_switch_line_failed'));
     } finally {
-      if (ref.mounted) {
+      if (_ownsPlayer(generation)) {
         state = state.copyWith(switchingStream: false);
       }
     }
@@ -910,10 +940,31 @@ class LivePlayController extends _$LivePlayController {
 
     state = state.copyWith(clearErrorMessage: true);
 
+    final generation = _generation;
+    if (!_ownsPlayer(generation)) return;
+    final quality = _currentQuality;
+    final index = state.lineIndex;
+
     try {
-      await manager.retry();
+      if (quality != null) {
+        final fresh = await refreshLiveLine(
+          room: room,
+          urls: state.playUrls,
+          index: index,
+          fetch: () => _fetchRecoveryUrls(room, quality, generation),
+          retry: true,
+        );
+        if (!_ownsPlayer(generation) || state.lineIndex != index) return;
+        if (fresh != null) {
+          state = state.copyWith(playUrls: fresh.urls, lineIndex: fresh.index, clearErrorMessage: true);
+          _bindRecoveryCallbacks(room, quality, generation);
+          await manager.play(fresh.urls[fresh.index], fresh.urls, const <String, String>{}, room: room);
+          return;
+        }
+      }
+      await manager.retry(refreshUrls: quality == null);
     } catch (e) {
-      if (!ref.mounted) return;
+      if (!_ownsPlayer(generation)) return;
 
       state = state.copyWith(errorMessage: i18n('play_video_failed'));
     }
